@@ -1,0 +1,243 @@
+<!-- ... existing code ... -->
+    const DEFAULT_STATE = {
+      coach: {
+        name: 'Tamara Apostolico',
+        email: 'tamara.apostolico89@libero.it',
+        password: 'TAM',
+        publicAppUrl: 'https://ceolatoemily-creator.github.io/tamaraapostolico-nutrizione', // URL pubblico ufficiale GitHub Pages
+        logoDataUrl: '' // Vuoto = usa sempre il logo ufficiale TA precaricato, modificabile solo da Tamara
+      },
+      session: {
+<!-- ... existing code ... -->
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        let currentState = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEFAULT_STATE));
+        if (!currentState.coach) currentState.coach = {};
+        currentState.coach.name = 'Tamara Apostolico';
+        currentState.coach.email = 'tamara.apostolico89@libero.it';
+        currentState.coach.password = 'TAM';
+        if (!currentState.coach.publicAppUrl || currentState.coach.publicAppUrl.includes('netlify.app')) {
+          currentState.coach.publicAppUrl = 'https://ceolatoemily-creator.github.io/tamaraapostolico-nutrizione';
+        }
+        currentState = {
+          ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+          ...currentState,
+          coach: {
+            ...DEFAULT_STATE.coach,
+            ...currentState.coach
+          },
+          ui: {
+            ...DEFAULT_STATE.ui,
+            ...(currentState.ui || {})
+          }
+        };
+
+        // Importa automaticamente i dati del cliente se presenti nel link di invito (?invite=...)
+        const params = new URLSearchParams(window.location.search);
+        const invitePayload = params.get('invite');
+        if (invitePayload) {
+          try {
+            const decodedJson = decodeURIComponent(escape(atob(invitePayload)));
+            const importedClient = JSON.parse(decodedJson);
+            if (importedClient && importedClient.id && importedClient.email) {
+              const existingIdx = currentState.clients.findIndex(c => c.id === importedClient.id || c.email.toLowerCase() === importedClient.email.toLowerCase());
+              if (existingIdx >= 0) {
+                currentState.clients[existingIdx] = importedClient;
+              } else {
+                currentState.clients.push(importedClient);
+              }
+              loginRoleTab = 'client';
+              setTimeout(() => {
+                const emailInput = document.getElementById('login-email');
+                const passInput = document.getElementById('login-password');
+                if (emailInput) emailInput.value = importedClient.email;
+                if (passInput) passInput.value = importedClient.password;
+                showToast(`Piano di ${importedClient.firstName} caricato dal link di invito!`);
+              }, 100);
+            }
+          } catch (e) {
+            console.warn('Link invito non valido:', e);
+          }
+        }
+
+        return currentState;
+      } catch (err) {
+        console.error('Errore caricamento stato:', err);
+        return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      }
+    }
+<!-- ... existing code ... -->
+    function logout() {
+      state.session = { role: null, clientId: null };
+      state.mobileMenuOpen = false;
+      saveState();
+      render();
+    }
+
+    function getShareableBaseUrl() {
+      const savedUrl = (state.coach.publicAppUrl || '').trim();
+      if (savedUrl) return savedUrl.replace(/\/+$/, '');
+      const current = window.location.href.split('?')[0];
+      if (current.startsWith('http://') || current.startsWith('https://')) {
+        return current;
+      }
+      return '';
+    }
+
+    function buildClientInviteUrl(client) {
+      const baseUrl = getShareableBaseUrl();
+      if (!baseUrl) return '';
+      try {
+        // Codifica profilo + piano ON/OFF del cliente nel link così funziona anche da altri dispositivi
+        const payloadObj = {
+          id: client.id,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          email: client.email,
+          password: client.password,
+          canChangePassword: client.canChangePassword,
+          active: client.active,
+          subStart: client.subStart,
+          subEnd: client.subEnd,
+          height: client.height,
+          weight: client.weight,
+          age: client.age,
+          plan: client.plan,
+          todayDate: client.todayDate,
+          todayWeight: client.todayWeight,
+          todayNote: client.todayNote,
+          todayStatuses: client.todayStatuses || {},
+          history: client.history || []
+        };
+        const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payloadObj))));
+        return `${baseUrl}?invite=${encodeURIComponent(encoded)}`;
+      } catch (err) {
+        return baseUrl;
+      }
+    }
+
+    function updatePublicAppUrl(value) {
+      state.coach.publicAppUrl = value.trim();
+      saveState();
+    }
+
+    function sendClientInviteEmail(clientId) {
+      const client = state.clients.find(c => c.id === clientId);
+      if (!client) return;
+      const inviteUrl = buildClientInviteUrl(client);
+      if (!inviteUrl) {
+        showToast('Inserisci prima il "Link Pubblico dell’App" nella sezione Brand, Logo & Accesso (dopo averla messa online)!', 'error');
+        state.ui.coachSection = 'brand';
+        render();
+        return;
+      }
+      const subject = encodeURIComponent(`Piano Alimentare & Accesso App - ${state.coach.name}`);
+      const body = encodeURIComponent(
+        `Ciao ${client.firstName},\n\n` +
+        `clicca sul seguente link personale per aprire l'app con il tuo piano alimentare ON/OFF già caricato:\n` +
+        `${inviteUrl}\n\n` +
+        `Le tue credenziali di accesso sono:\n` +
+        `• Email: ${client.email}\n` +
+        `• Password: ${client.password}\n\n` +
+        `Buon lavoro!\n${state.coach.name}`
+      );
+      window.open(`mailto:${client.email}?subject=${subject}&body=${body}`, '_blank');
+    }
+
+    function copyClientInviteText(clientId) {
+      const client = state.clients.find(c => c.id === clientId);
+      if (!client) return;
+      const inviteUrl = buildClientInviteUrl(client);
+      if (!inviteUrl) {
+        showToast('Inserisci prima il "Link Pubblico dell’App" nella sezione Brand, Logo & Accesso (dopo averla messa online)!', 'error');
+        state.ui.coachSection = 'brand';
+        render();
+        return;
+      }
+      const text =
+        `Ciao ${client.firstName}! Ecco il link personale per accedere alla tua Area Personale (${state.coach.name}):\n` +
+        `Link: ${inviteUrl}\n` +
+        `Email: ${client.email}\n` +
+        `Password: ${client.password}`;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Link personale e credenziali copiati! Incollali su WhatsApp o Email.');
+    }
+
+    // ============================================================================
+    // 6. SCHERMATA DI LOGIN
+<!-- ... existing code ... -->
+            <!-- Invio Link & Credenziali -->
+            <div class="pt-3 border-t border-sage-200 space-y-2.5">
+              ${!getShareableBaseUrl() ? `
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-900">
+                  <strong>Nota link online:</strong> stai usando l’anteprima locale. Per far aprire il link al cliente sul suo telefono, pubblica prima <code class="font-bold">index.html</code> online (es. Netlify Drop) e incolla l’URL in <em>Brand, Logo & Accesso</em>.
+                </div>
+              ` : ''}
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onclick="sendClientInviteEmail('${client.id}')"
+                  class="flex-1 py-3 px-4 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition"
+                >
+                  <i data-lucide="mail" class="w-4 h-4"></i>
+                  <span>Invia Link & Credenziali via Email</span>
+                </button>
+                <button
+                  type="button"
+                  onclick="copyClientInviteText('${client.id}')"
+                  class="py-3 px-4 rounded-xl bg-cerulean-500 hover:bg-cerulean-600 text-white text-xs font-bold flex items-center justify-center gap-2 transition"
+                >
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                  <span>Copia Invito</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+<!-- ... existing code ... -->
+          <!-- Guida Pubblicazione Online & Installazione su iPhone / Android / Desktop -->
+          <div class="bg-white rounded-3xl p-6 border border-sage-200 shadow-sm space-y-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-cerulean-50 text-cerulean-600 flex items-center justify-center">
+                <i data-lucide="globe" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="font-extrabold text-base text-navy-900">Link Pubblico Online & Installazione su Telefono</h3>
+                <p class="text-xs text-navy-900/60">Collega il tuo indirizzo web così l'invito apre subito l'app sul telefono del cliente</p>
+              </div>
+            </div>
+
+            <!-- Campo URL Pubblico dell'App -->
+            <div class="p-4 rounded-2xl bg-cerulean-50/80 border border-cerulean-500/30 space-y-2">
+              <label class="block text-xs font-extrabold text-navy-900">1. Incolla qui il Link Pubblico dell'App (dopo averla messa online):</label>
+              <input
+                type="url"
+                value="${state.coach.publicAppUrl || ''}"
+                oninput="updatePublicAppUrl(this.value)"
+                placeholder="Es. https://tamara-coaching.netlify.app"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-sage-200 bg-white text-xs sm:text-sm font-semibold text-navy-900 focus:outline-none focus:ring-2 focus:ring-cerulean-500"
+              />
+              <p class="text-[11px] text-navy-900/70">
+                Quando invii o copi l'invito a un cliente, questo link includerà in automatico anche la sua dieta ON/OFF così la vedrà subito sul proprio cellulare.
+              </p>
+            </div>
+
+            <ol class="space-y-2.5 text-xs text-navy-900/80 list-decimal list-inside bg-sage-50 p-4 rounded-2xl border border-sage-200">
+              <li><strong>Scarica il file pronto (<code class="font-bold text-navy-900">index.html</code>):</strong> clicca il pulsante qui sotto per salvare l’app completa in un unico file.</li>
+              <li><strong>Pubblicala gratis online in 10 secondi:</strong> trascina il file <code class="font-bold text-navy-900">index.html</code> su <strong>Netlify Drop</strong> (<span class="text-cerulean-600 font-semibold">app.netlify.com/drop</span>) oppure su <strong>Vercel / GitHub Pages</strong>, poi incolla il link ottenuto nella casella qui sopra.</li>
+              <li><strong>Salvala come App sulla schermata Home:</strong>
+                <ul class="list-disc list-inside ml-4 mt-1 space-y-1 text-navy-900/70">
+                  <li><strong>Su iPhone (Safari):</strong> apri il link, tocca il tasto <em>Condividi</em> (quadrato con freccia in su) e scegli <strong>"Aggiungi alla schermata Home"</strong>.</li>
+                  <li><strong>Su Android (Chrome):</strong> apri il link, tocca i tre puntini in alto a destra e scegli <strong>"Installa app"</strong> o <strong>"Aggiungi a schermata Home"</strong>.</li>
+                </ul>
+              </li>
+            </ol>
+<!-- ... existing code ... -->
